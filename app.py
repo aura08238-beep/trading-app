@@ -1,10 +1,5 @@
-import streamlit as st
-import subprocess, sys
-try:
-    import yfinance as yf
-except ImportError:
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "yfinance"])
-    import yfinance as yf
+import streamlit as st 
+import yfinance as yf
 import pandas as pd
 
 st.set_page_config(page_title="NSE Style Terminal", layout="wide")
