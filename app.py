@@ -1,8 +1,12 @@
+import time
 import streamlit as st
 import yfinance as yf
 import pandas as pd
-
+import streamlit.components.v1 as components
 st.set_page_config(page_title="NSE Style Terminal", layout="wide")
+
+
+
 
 st.markdown("""
 <style>
@@ -19,6 +23,8 @@ st.markdown("""
 
 st.markdown("## 🇮🇳 NSE • BSE • NYSE • CRYPTO • MCX - PRO TERMINAL")
 st.markdown("India 5000+ | US All | Crypto All | Commodity | Scalping + Intraday + Swing + Long Term")
+
+components.html("""<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div><script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js" async>{"symbols": [{"proName": "BINANCE:BTCUSDT", "title": "BTC"}, {"proName": "BINANCE:ETHUSDT", "title": "ETH"}, {"proName": "NSE:NIFTY", "title": "NIFTY"}], "colorTheme": "dark", "displayMode": "adaptive", "locale": "in"}</script></div>""", height=70)
 
 # --- MODE SELECTOR - YE NAYA HAI ---
 st.markdown("### 🎯 Pehle Mode Chuno - Tujhe kya karna hai?")
@@ -92,7 +98,8 @@ FRIENDLY = {
     "DISNEY": "DIS", "COCACOLA": "KO", "COKE": "KO", "PEPSI": "PEP", "WALMART": "WMT", "NIKE": "NKE", "STARBUCKS": "SBUX", "BOEING": "BA", "FORD": "F", "UBER": "UBER", "AIRBNB": "ABNB", "SPOTIFY": "SPOT", "PALANTIR": "PLTR", "COINBASE": "COIN",
     "NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "FINNIFTY": "NIFTY_FIN_SERVICE.NS", "SENSEX": "^BSESN", "ZOMATO": "ETERNAL.NS", "NESTLE": "NESTLEIND.NS", "INFOSYS": "INFY.NS", "ADANI": "ADANIENT.NS",
     "GOLD": "GC=F", "SILVER": "SI=F", "CRUDE": "CL=F", "CRUDEOIL": "CL=F", "NATGAS": "NG=F", "NATURALGAS": "NG=F", "COPPER": "HG=F", "ALUMINIUM": "ALI=F",
-    "BITCOIN": "BTC-USD", "ETHEREUM": "ETH-USD", "DOGECOIN": "DOGE-USD", "SOLANA": "SOL-USD", "RIPPLE": "XRP-USD", "CARDANO": "ADA-USD", "LITECOIN": "LTC-USD", "POLYGON": "MATIC-USD"
+    "BITCOIN": "BTC-USD", "ETHEREUM": "ETH-USD", "DOGECOIN": "DOGE-USD", "SOLANA": "SOL-USD", "RIPPLE": "XRP-USD", "CARDANO": "ADA-USD", "LITECOIN": "LTC-USD", "POLYGON": "MATIC-USD",
+    "BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD", "DOGE": "DOGE-USD", "XRP": "XRP-USD", "ADA": "ADA-USD", "LTC": "LTC-USD", "BNB": "BNB-USD", "SHIB": "SHIB-USD", "PEPE": "PEPE-USD", "AVAX": "AVAX-USD", "LINK": "LINK-USD",
 }
 
 default_sym = st.session_state.get("selected", "NIFTY")
@@ -132,21 +139,44 @@ df["RSI"] = 100 - (100 / (1 + gain / loss))
 df["VWAP"] = (df["Close"] * df["Volume"]).cumsum() / df["Volume"].cumsum()
 df["VWAP"] = df["VWAP"].bfill()
 
-last = df.iloc[-1]; prev = df.iloc[-2] if len(df) > 1 else last
-price = float(last["Close"]); prev_price = float(prev["Close"])
-change = price - prev_price; change_pct = (change / prev_price * 100) if prev_price != 0 else 0
-vwap = float(last["VWAP"]); ema_f = float(last["EMA_FAST"]); ema_s = float(last["EMA_SLOW"]); rsi = float(last["RSI"])
-color = "#00ff9d" if change >= 0 else "#ff4d4d"; arrow = "▲" if change >= 0 else "▼"
+last = df.iloc[-1]
+prev = df.iloc[-2] if len(df) > 1 else last
+price = float(last["Close"])
+prev_price = float(prev["Close"])
+change = price - prev_price
+change_pct = (change / prev_price * 100) if prev_price != 0 else 0
+vwap = float(last["VWAP"])
+ema_f = float(last["EMA_FAST"])
+ema_s = float(last["EMA_SLOW"])
+color = "#00ff9d" if change >= 0 else "#ff4d4d"
+arrow = "▲" if change >= 0 else "▼"
+rsi = float(last["RSI"]) if "RSI" in last else 50
 
-st.markdown(f"<h1 style='color:white;'>{symbol} <span style='font-size:26px; color:{color};'>{price:.4f} {arrow} {change:.4f} ({change_pct:.2f}%)</span></h1>", unsafe_allow_html=True)
 st.markdown(f"<p style='color:#9aa4b2;'>Ticker: {ticker} | Mode: {mode} | Last: {df.index[-1]}</p>", unsafe_allow_html=True)
-
+import requests
+def live_p(t):
+    try:
+        if t in ["BTC","ETH","SOL","BNB"] or "-USD" in t:
+            s = t.replace("-USD","") + "USDT"
+            r = requests.get(f"https://data-api.binance.vision/api/v3/ticker/price?symbol={s}", timeout=3).json()
+            return float(r["price"])
+        return None
+    except:
+        return None
+lp = live_p(ticker)
+price = lp if lp else float(last["Close"])
+from datetime import datetime
+now = datetime.now().strftime("%I:%M:%S %p")
+live_sym = "BINANCE:" + ticker.replace("-USD","") + "USDT" if "-USD" in ticker else "NSE:NIFTY" if ticker=="^NSEI" else "NSE:BANKNIFTY" if ticker=="^NSEBANK" else "BSE:SENSEX" if ticker=="^BSESN" else "COMEX:GC1!" if "=F" in ticker else "BSE:" + ticker.replace(".NS","") if ".NS" in ticker else "BSE:" + ticker.replace(".BO","") if ".BO" in ticker else "NASDAQ:" + ticker
+components.html(f"""<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div><script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-single-quote.js" async>{{"symbol": "{live_sym}", "width": 350, "colorTheme": "dark", "isTransparent": true, "locale": "in"}}</script></div>""", height=110)
 m1, m2, m3, m4 = st.columns(4)
 with m1: st.markdown(f"<div class='metric-box'><div class='metric-label'>PRICE / LTP</div><div class='metric-value'>{price:.4f}</div></div>", unsafe_allow_html=True)
 with m2: st.markdown(f"<div class='metric-box'><div class='metric-label'>VWAP</div><div class='metric-value'>{vwap:.4f}</div></div>", unsafe_allow_html=True)
 with m3: st.markdown(f"<div class='metric-box'><div class='metric-label'>EMA {ema_fast}</div><div class='metric-value'>{ema_f:.4f}</div></div>", unsafe_allow_html=True)
 with m4: st.markdown(f"<div class='metric-box'><div class='metric-label'>RSI (14)</div><div class='metric-value'>{rsi:.1f}</div></div>", unsafe_allow_html=True)
-
+if st.button("🔄 Refresh Prices"):
+    st.cache_data.clear()
+    st.rerun()
 st.write("")
 left, right = st.columns([1, 1])
 with left:
@@ -156,8 +186,7 @@ with left:
     st.write(f"{'✅' if ema_f > ema_s else '❌'} EMA {ema_fast} EMA {ema_slow} se {'Upar (Uptrend)' if ema_f > ema_s else 'Neeche (Downtrend)'} hai")
     st.write(f"{'✅' if rsi > 50 else '❌'} RSI {'Strong' if rsi > 50 else 'Kamzor'} hai ({rsi:.1f})")
     st.write("")
-    st.markdown("### 📈 Price Chart")
-    st.line_chart(df["Close"], height=300)
+    
 
 with right:
     st.markdown(f"### 🧠 Signal - {mode}")
