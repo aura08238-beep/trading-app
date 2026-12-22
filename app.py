@@ -1,5 +1,6 @@
 import time
 import streamlit as st
+from nsepython import nse_optionchain_scrapper
 import yfinance as yf
 import pandas as pd
 import streamlit.components.v1 as components
@@ -136,7 +137,10 @@ delta = df["Close"].diff()
 gain = delta.clip(lower=0).rolling(14).mean()
 loss = (-delta.clip(upper=0)).rolling(14).mean()
 df["RSI"] = 100 - (100 / (1 + gain / loss))
-df["VWAP"] = (df["Close"] * df["Volume"]).cumsum() / df["Volume"].cumsum()
+if "Volume" in df.columns and df["Volume"].sum() > 0:
+    df["VWAP"] = (df["Close"] * df["Volume"]).cumsum() / df["Volume"].cumsum()
+else:
+    df["VWAP"] = df["Close"].rolling(20).mean()
 df["VWAP"] = df["VWAP"].bfill()
 
 last = df.iloc[-1]
@@ -151,7 +155,19 @@ ema_s = float(last["EMA_SLOW"])
 color = "#00ff9d" if change >= 0 else "#ff4d4d"
 arrow = "▲" if change >= 0 else "▼"
 rsi = float(last["RSI"]) if "RSI" in last else 50
-
+# Support / Resistance
+support = df['Low'].tail(20).min()
+resistance = df['High'].tail(20).max()
+st.write(f"🟢 Support: {support:.2f} | 🔴 Resistance: {resistance:.2f}")
+if "NIFTY" in ticker or "NSEI" in ticker:
+    # OI Nikalo
+    try:
+      oc = nse_optionchain_scrapper('NIFTY')
+      ce_oi = oc['records']['data'][0]['CE']['openInterest']
+      pe_oi = oc['records']['data'][0]['PE']['openInterest']
+      st.write(f"📊 CE OI: {ce_oi} | PE OI: {pe_oi}")
+    except:
+      st.write("OI Abhi Nahi Mila!")
 st.markdown(f"<p style='color:#9aa4b2;'>Ticker: {ticker} | Mode: {mode} | Last: {df.index[-1]}</p>", unsafe_allow_html=True)
 import requests
 def live_p(t):
@@ -204,6 +220,10 @@ with right:
     if score >= 2:
         entry = price
         tgt1 = entry * (1 + tgt1_pct/100); tgt2 = entry * (1 + tgt2_pct/100); sl = entry * (1 - sl_pct/100)
+        profit_rs = abs(tgt1 - entry) * 75
+        loss_rs = abs(entry - (entry * (1 - sl_pct/100))) * 75
+        st.write(f"💰 Profit: ₹{profit_rs:.0f} / Lot")
+        st.write(f"🔻 Loss: ₹{loss_rs:.0f} / Lot")
         if is_index and "Scalping" in mode: txt = "CE LO 🚀"
         elif is_index and "Long" not in mode: txt = "CE LO 🚀"
         elif "Long" in mode: txt = "🟢 BUY / INVEST KARO - Lambi Race ka Ghoda"
@@ -213,6 +233,10 @@ with right:
     elif score <= -2:
         entry = price
         tgt1 = entry * (1 - tgt1_pct/100); tgt2 = entry * (1 - tgt2_pct/100); sl = entry * (1 + sl_pct/100)
+        profit_rs = abs(tgt1 - entry) * 75
+        loss_rs = abs(entry - (entry * (1 - sl_pct/100))) * 75
+        st.write(f"💰 Profit: ₹{profit_rs:.0f} / Lot")
+        st.write(f"🔻 Loss: ₹{loss_rs:.0f} / Lot")
         if is_index and "Long" not in mode: txt = "PE LO 🔴"
         elif "Long" in mode: txt = "🔴 ABHI MAT LO - Neeche aane do, phir lena"
         else: txt = "🔴 SELL / AVOID KARO - Neeche Jayega"
@@ -222,4 +246,23 @@ with right:
         st.markdown("<div class='wait-box'>⏸ WAIT - Abhi Trade Mat Lo</div>", unsafe_allow_html=True)
         st.warning("Signal clear nahi hai. Paise bachana bhi jeetna hai. Thoda wait karo.")
 
-st.caption("⚠️ Ye sirf Learning ke liye hai. Target % me hai, isliye 0.03 wale Coin pe bhi aur BTC pe bhi sahi kaam karega.")
+st.caption("⚠️ Mai SEBI Registered Advisor Nahi Hu. Ye App Sirf Education Ke Liye Hai, Investment Advice Nahi Hai. Trade Apne Risk Pe Karo, Apni Research Khud Karo.")
+st.markdown("### 📊 Backtesting - Pichla Record")
+
+if len(df) > 30:
+    wins = 0
+    total = 0
+    for i in range(30, len(df)-5):
+        if 32 <df['RSI'].iloc[i] < 55:
+            total += 1
+            if df['Close'].iloc[i+5] > df['Close'].iloc[i]:
+                wins += 1
+    if total > 0:
+        win_rate = (wins/total)*100
+        st.metric("Pichle Signal Kitni Baar Sahi Hue", f"{wins}/{total} - {win_rate:.0f}%")
+        if win_rate >= 60:
+            st.success(f"Strong Signal - Pichli baar {win_rate:.0f}% Baar Sahi hua!")
+        else:
+            st.warning(f"Kamzor Signal - Pichli baar Sirf {win_rate:.0f}% Baar Sahi hua!")
+    else:
+        st.info("Pichle 30 Din me Is Jaisa Signal Bana hi Nahi!")
