@@ -3,6 +3,8 @@ import streamlit as st
 from nsepython import nse_optionchain_scrapper
 import yfinance as yf
 import pandas as pd
+import requests
+
 import streamlit.components.v1 as components
 st.set_page_config(page_title="NSE Style Terminal", layout="wide")
 
@@ -28,14 +30,22 @@ st.markdown("India 5000+ | US All | Crypto All | Commodity | Scalping + Intraday
 components.html("""<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div><script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js" async>{"symbols": [{"proName": "BINANCE:BTCUSDT", "title": "BTC"}, {"proName": "BINANCE:ETHUSDT", "title": "ETH"}, {"proName": "NSE:NIFTY", "title": "NIFTY"}], "colorTheme": "dark", "displayMode": "adaptive", "locale": "in"}</script></div>""", height=70)
 
 # --- MODE SELECTOR - YE NAYA HAI ---
-st.markdown("### 🎯 Pehle Mode Chuno - Tujhe kya karna hai?")
-mode = st.radio("Mode", ["⚡ Scalping (5 Min)", "📈 Intraday (Aaj)", "📅 Swing (1-2 Hafte)", "🏦 Long Term (Investment)"], horizontal=True)
+st.markdown("### 🎯 Pehle Apna Style Chuno - Scalping, Intraday ya Swing?")
+mode = st.radio("Mode", ["⚡ Scalping (1 Min)", "⚡ Scalping (3 Min)", "⚡ Scalping (5 Min)", "📈 Intraday (Aaj)", "📊 Swing", "💰 Long Term"])
 
 # Mode ke hisaab se Timeframe aur Target %
-if "Scalping" in mode:
-    period, interval = "5d", "15m"
-    tgt1_pct, tgt2_pct, sl_pct = 0.4, 0.8, 0.3
-    mode_txt = "Scalping - Jaldi nikalna hai"
+if "Scalping (1 Min)" in mode:
+    period, interval = "2d", "1m"
+    tgt1_pct, tgt2_pct, sl_pct = 0.15, 0.30, 0.15
+    mode_txt = "Scalping - 1 Min - Ekdum Fast"
+elif "Scalping (3 Min)" in mode:
+    period, interval = "5d", "3m"
+    tgt1_pct, tgt2_pct, sl_pct = 0.25, 0.50, 0.20
+    mode_txt = "Scalping - 3 Min - Fast"
+elif "Scalping (5 Min)" in mode:
+    period, interval = "5d", "5m"
+    tgt1_pct, tgt2_pct, sl_pct = 0.40, 0.80, 0.30
+    mode_txt = "Scalping - 5 Min - Jaldi nikalna hai"
 elif "Intraday" in mode:
     period, interval = "5d", "1h"
     tgt1_pct, tgt2_pct, sl_pct = 1.0, 2.0, 0.7
@@ -49,10 +59,17 @@ else:
     tgt1_pct, tgt2_pct, sl_pct = 15.0, 30.0, 8.0
     mode_txt = "Long Term - Mahino / Saal ke liye Investment"
 
-st.info(f"Mode: {mode_txt} | Target: {tgt1_pct}% / {tgt2_pct}% | Stoploss: {sl_pct}% - Ye % me hai, Point me nahi, isliye har Stock / Coin pe sahi lagega.")
+st.info(f"Mode: {mode_txt} | Target: {tgt1_pct}% / {tgt2_pct}% | Stoploss: {sl_pct}%")
 
 def get_quick(t):
     try:
+        # --- GROWW LIVE ---
+        try:
+            sym = t.replace(".NS","").replace("^","").replace("NSEI","NIFTY")
+            p2 = get_groww_ltp(sym)
+            if p2:
+                return f"🟢 {p2:.2f} (LIVE)"
+        except: pass
         d = yf.download(t, period="2d", interval="1d", progress=False, auto_adjust=True)
         if d is not None and not d.empty:
             if isinstance(d.columns, pd.MultiIndex): d.columns = d.columns.get_level_values(0)
@@ -102,23 +119,46 @@ FRIENDLY = {
     "BITCOIN": "BTC-USD", "ETHEREUM": "ETH-USD", "DOGECOIN": "DOGE-USD", "SOLANA": "SOL-USD", "RIPPLE": "XRP-USD", "CARDANO": "ADA-USD", "LITECOIN": "LTC-USD", "POLYGON": "MATIC-USD",
     "BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD", "DOGE": "DOGE-USD", "XRP": "XRP-USD", "ADA": "ADA-USD", "LTC": "LTC-USD", "BNB": "BNB-USD", "SHIB": "SHIB-USD", "PEPE": "PEPE-USD", "AVAX": "AVAX-USD", "LINK": "LINK-USD",
 }
-
+# MCX Live - TradingView ke liye
+MCX_TV = {
+    "GOLD": "MCX:GOLD1!",
+    "SILVER": "MCX:SILVER1!",
+    "CRUDE": "MCX:CRUDEOIL1!",
+    "COPPER": "MCX:COPPER1!",
+    "NATURALGAS": "MCX:NATURALGAS1!",
+}
 default_sym = st.session_state.get("selected", "NIFTY")
 user_input = st.text_input("🔍 Search - Koi bhi Symbol likho", default_sym).upper().strip()
 symbol = user_input if user_input else "NIFTY"
 
 def get_data(sym):
     tries = []
+    # --- BTC FIX - YAHAN ADD KARO ---
+    # BTC likhe to BTC-USD bana do, warna 1 Min pe nahi milega
+    crypto_map = {"BTC": "BTC-USD", "ETH": "ETH-USD", "DOGE": "DOGE-USD", "SOL": "SOL-USD", "BNB": "BNB-USD"}
+    if sym.upper() in crypto_map:
+       sym = crypto_map[sym.upper()]
+
     if sym in FRIENDLY: tries.append(FRIENDLY[sym])
     tries.append(sym)
     if "." not in sym and "-" not in sym and "^" not in sym and "=" not in sym:
         tries.append(sym + ".NS"); tries.append(sym + ".BO"); tries.append(sym + "-USD"); tries.append(sym + "=F")
+    download_interval = interval
+    if interval == "3m":
+        download_interval = "1m"
     for t in tries:
         try:
-            d = yf.download(t, period=period, interval=interval, progress=False, auto_adjust=True)
+            d = yf.download(t, period=period, interval=download_interval, progress=False, auto_adjust=True)
             if d is not None and not d.empty:
                 if isinstance(d.columns, pd.MultiIndex): d.columns = d.columns.get_level_values(0)
                 d = d.dropna(subset=["Close"])
+                # --- TIMEZONE FIX - 1 Min wale error ke liye ---
+                try:
+                  d.index = pd.to_datetime(d.index).tz_localize(None)
+                except Exception:
+                  pass
+                if interval == "3m" and d is not None and not d.empty:
+                    d = d.resample("3min").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna()
                 if not d.empty: return d, t
         except Exception: continue
     return None, None
@@ -127,12 +167,31 @@ df, ticker = get_data(symbol)
 if df is None or df.empty:
     st.error(f"❌ {symbol} nahi mila. Try: TESLA, APPLE, RELIANCE, BTC, GOLD")
     st.stop()
+ # MCX Price me Badlo - COMEX -> MCX
+if ticker in ["GC=F", "SI=F", "CL=F", "HG=F", "NG=F"]:
+    usd_inr = 88.5
+    factor = usd_inr
+    if ticker == "GC=F":
+        factor = usd_inr * 10 / 31.1035
+    elif ticker == "SI=F":
+        factor = usd_inr * 1000 / 31.1035
+    elif ticker == "CL=F":
+        factor = usd_inr * 100
+    for col in ["Open", "High", "Low", "Close"]:
+        df[col] = df[col] * factor
+    st.write(f"DEBUG - Ticker={ticker} Factor={factor}")
+# Indicator - Moving Average Triple + MACD
+# Moving Average Triple 15 9 50 Simple
+df["SMA_9"] = df["Close"].rolling(9).mean()
+df["SMA_15"] = df["Close"].rolling(15).mean()
+df["SMA_50"] = df["Close"].rolling(50).mean()
 
-# Indicator - Mode ke hisaab se EMA change
-ema_fast = 9 if "Long" not in mode else 50
-ema_slow = 21 if "Long" not in mode else 200
-df["EMA_FAST"] = df["Close"].ewm(span=ema_fast).mean()
-df["EMA_SLOW"] = df["Close"].ewm(span=ema_slow).mean()
+# MACD 12 26 close 9 EMA
+ema12 = df["Close"].ewm(span=12).mean()
+ema26 = df["Close"].ewm(span=26).mean()
+df["MACD"] = ema12 - ema26
+df["MACD_SIGNAL"] = df["MACD"].ewm(span=9).mean()
+df["MACD_HIST"] = df["MACD"] - df["MACD_SIGNAL"]
 delta = df["Close"].diff()
 gain = delta.clip(lower=0).rolling(14).mean()
 loss = (-delta.clip(upper=0)).rolling(14).mean()
@@ -150,8 +209,11 @@ prev_price = float(prev["Close"])
 change = price - prev_price
 change_pct = (change / prev_price * 100) if prev_price != 0 else 0
 vwap = float(last["VWAP"])
-ema_f = float(last["EMA_FAST"])
-ema_s = float(last["EMA_SLOW"])
+sma9 = float(last["SMA_9"])
+sma15 = float(last["SMA_15"])
+sma50 = float(last["SMA_50"])
+macd = float(last["MACD"])
+macd_sig = float(last["MACD_SIGNAL"])
 color = "#00ff9d" if change >= 0 else "#ff4d4d"
 arrow = "▲" if change >= 0 else "▼"
 rsi = float(last["RSI"]) if "RSI" in last else 50
@@ -185,23 +247,23 @@ from datetime import datetime
 now = datetime.now().strftime("%I:%M:%S %p")
 live_sym = "BINANCE:" + ticker.replace("-USD","") + "USDT" if "-USD" in ticker else "NSE:NIFTY" if ticker=="^NSEI" else "NSE:BANKNIFTY" if ticker=="^NSEBANK" else "BSE:SENSEX" if ticker=="^BSESN" else "COMEX:GC1!" if "=F" in ticker else "BSE:" + ticker.replace(".NS","") if ".NS" in ticker else "BSE:" + ticker.replace(".BO","") if ".BO" in ticker else "NASDAQ:" + ticker
 components.html(f"""<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div><script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-single-quote.js" async>{{"symbol": "{live_sym}", "width": 350, "colorTheme": "dark", "isTransparent": true, "locale": "in"}}</script></div>""", height=110)
-m1, m2, m3, m4 = st.columns(4)
+m1, m2, m3, m4, m5, m6 = st.columns(6)
 with m1: st.markdown(f"<div class='metric-box'><div class='metric-label'>PRICE / LTP</div><div class='metric-value'>{price:.4f}</div></div>", unsafe_allow_html=True)
 with m2: st.markdown(f"<div class='metric-box'><div class='metric-label'>VWAP</div><div class='metric-value'>{vwap:.4f}</div></div>", unsafe_allow_html=True)
-with m3: st.markdown(f"<div class='metric-box'><div class='metric-label'>EMA {ema_fast}</div><div class='metric-value'>{ema_f:.4f}</div></div>", unsafe_allow_html=True)
-with m4: st.markdown(f"<div class='metric-box'><div class='metric-label'>RSI (14)</div><div class='metric-value'>{rsi:.1f}</div></div>", unsafe_allow_html=True)
+with m3: st.markdown(f"<div class='metric-box'><div class='metric-label'>SMA 9</div><div class='metric-value'>{sma9:.4f}</div></div>", unsafe_allow_html=True)
+with m4: st.markdown(f"<div class='metric-box'><div class='metric-label'>SMA 15</div><div class='metric-value'>{sma15:.4f}</div></div>", unsafe_allow_html=True)
+with m5: st.markdown(f"<div class='metric-box'><div class='metric-label'>SMA 50</div><div class='metric-value'>{sma50:.4f}</div></div>", unsafe_allow_html=True)
+with m6: st.markdown(f"<div class='metric-box'><div class='metric-label'>RSI (14)</div><div class='metric-value'>{rsi:.1f}</div></div>", unsafe_allow_html=True)
 if st.button("🔄 Refresh Prices"):
     st.cache_data.clear()
     st.rerun()
 st.write("")
 left, right = st.columns([1, 1])
 with left:
-    st.markdown("### ✅ Live Checklist")
-    st.write(f"{'✅' if price > vwap else '❌'} Price VWAP se {'Upar' if price > vwap else 'Neeche'} hai")
-    st.write(f"{'✅' if price > ema_f else '❌'} Price EMA {ema_fast} se {'Upar' if price > ema_f else 'Neeche'} hai")
-    st.write(f"{'✅' if ema_f > ema_s else '❌'} EMA {ema_fast} EMA {ema_slow} se {'Upar (Uptrend)' if ema_f > ema_s else 'Neeche (Downtrend)'} hai")
-    st.write(f"{'✅' if rsi > 50 else '❌'} RSI {'Strong' if rsi > 50 else 'Kamzor'} hai ({rsi:.1f})")
-    st.write("")
+    st.markdown("### 📈 Live Chart")
+    tv_symbol = MCX_TV.get(symbol.upper(), symbol)
+    st.markdown(f"**MCX Live : {tv_symbol}**")
+    st.line_chart(df["Close"].tail(100))
     
 
 with right:
@@ -209,9 +271,13 @@ with right:
     score = 0
     if price > vwap: score += 1
     else: score -= 1
-    if price > ema_f: score += 1
+    if price > sma9: score += 1
     else: score -= 1
-    if ema_f > ema_s: score += 1
+    if sma9 > sma15: score += 1
+    else: score -= 1
+    if sma15 > sma50: score += 1
+    else: score -= 1
+    if macd > macd_sig: score += 1
     else: score -= 1
     if rsi > 50: score += 1
     else: score -= 1
